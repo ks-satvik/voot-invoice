@@ -16,4 +16,5 @@ test_storage/
 *.db
 .idea/
 .vscode/
+.git-backups/
 
