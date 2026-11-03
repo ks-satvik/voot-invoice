@@ -17,3 +17,18 @@ def test_bad_credentials_are_rejected(client):
         "/api/v1/auth/login", json={"email": "owner@example.com", "password": "wrong"}
     )
     assert response.status_code == 401
+
+
+def test_duplicate_organization_name_returns_conflict(client):
+    register(client, email="first@example.com", organization="Existing Org")
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "organization_name": "Existing Org",
+            "email": "second@example.com",
+            "password": "StrongPassword123!",
+            "full_name": "Second Owner",
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"] == "An organization with this name already exists"

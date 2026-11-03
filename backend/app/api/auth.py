@@ -6,8 +6,14 @@ from app.api.dependencies import get_current_user, require_csrf
 from app.core.config import get_settings
 from app.core.security import create_access_token, hash_password, new_csrf_token, verify_password
 from app.db.session import get_db
-from app.models import Organization, Role, User
-from app.schemas.auth import LoginRequest, RegisterRequest, SessionResponse, UserResponse
+from app.models import JoinRequestStatus, Organization, Role, TeamJoinRequest, User
+from app.schemas.auth import (
+    JoinRequestCreate,
+    LoginRequest,
+    RegisterRequest,
+    SessionResponse,
+    UserResponse,
+)
 from app.services.audit import record_audit
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
@@ -36,7 +42,10 @@ def set_session_cookies(response: Response, user: User) -> str:
 def register(payload: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     if db.scalar(select(User).where(User.email == payload.email.lower())):
         raise HTTPException(409, "An account with this email already exists")
-    organization = Organization(name=payload.organization_name.strip())
+    organization_name = payload.organization_name.strip()
+    if db.scalar(select(Organization).where(Organization.name == organization_name)):
+        raise HTTPException(409, "An organization with this name already exists")
+    organization = Organization(name=organization_name)
     db.add(organization)
     db.flush()
     user = User(
@@ -55,6 +64,40 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
     return SessionResponse(
         user=serialize_user(user), csrf_token=set_session_cookies(response, user)
     )
+
+
+@router.post("/join-requests", status_code=202)
+def request_workspace_access(payload: JoinRequestCreate, db: Session = Depends(get_db)):
+    organization = db.get(Organization, payload.workspace_id)
+    if not organization:
+        raise HTTPException(404, "Workspace not found. Check the workspace ID and try again")
+    email = payload.email.lower()
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(409, "An account with this email already exists")
+    existing = db.scalar(
+        select(TeamJoinRequest).where(
+            TeamJoinRequest.email == email,
+            TeamJoinRequest.status == JoinRequestStatus.PENDING,
+        )
+    )
+    if existing:
+        raise HTTPException(409, "A pending workspace request already exists for this email")
+    join_request = TeamJoinRequest(
+        organization_id=organization.id,
+        email=email,
+        full_name=payload.full_name.strip(),
+        password_hash=hash_password(payload.password),
+    )
+    db.add(join_request)
+    db.flush()
+    record_audit(
+        db,
+        organization_id=organization.id,
+        event_type="TEAM_JOIN_REQUESTED",
+        details={"request_id": str(join_request.id), "email": email},
+    )
+    db.commit()
+    return {"message": "Request submitted. An administrator must approve it before sign-in."}
 
 
 @router.post("/login", response_model=SessionResponse)

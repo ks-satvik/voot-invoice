@@ -20,6 +20,15 @@ class Settings(BaseSettings):
     blob_container: str = "documents"
     queue_name: str = "document-processing"
     extraction_provider: str = "fixture"
+    azure_document_intelligence_endpoint: str = ""
+    azure_document_intelligence_key: str = ""
+    azure_document_intelligence_timeout_seconds: int = 90
+    azure_openai_endpoint: str = ""
+    azure_openai_api_key: str = ""
+    azure_openai_deployment: str = ""
+    azure_openai_timeout_seconds: int = 30
+    validation_amount_tolerance: str = "0.01"
+    validation_date_future_days: int = 30
     cookie_secure: bool = False
     access_token_minutes: int = 480
     bootstrap_admin_email: str = "admin@voot.example"

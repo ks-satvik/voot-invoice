@@ -1,0 +1,2 @@
+{"id":"generated-demo-invoice-001","file":"../samples/voot-demo-invoice.pdf","content_type":"application/pdf","source":"generated","license":"project-generated","expected":{"document_type":"invoice","vendor_name":"Northstar Office Supply","invoice_number":"NOS-2026-1042","currency":"USD","subtotal":"1200.00","total_tax":"96.00","total_amount":"1296.00"}}
+

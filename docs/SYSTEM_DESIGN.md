@@ -12,9 +12,11 @@ flowchart LR
   A -->|original bytes| B[(Azure Blob / Azurite)]
   A -->|document ID only| Q[Azure Queue / Azurite]
   Q --> W[Python worker]
-  W --> X[Fixture provider now / Azure DI next]
+  W --> X[Fixture or Azure Document Intelligence]
   W --> B
+  W --> V[Validation + duplicate + risk services]
   W --> P
+  A --> L[Optional Azure OpenAI at review time]
   P --> A --> R
 ```
 
@@ -22,7 +24,9 @@ React provides a typed, responsive review experience. FastAPI is used because Py
 
 ## Data flow
 
-An upload request is synchronous only through validation, blob persistence, metadata persistence, and queue publication. The API returns `QUEUED`; it never waits for OCR. The worker changes the record to `PROCESSING`, invokes the configured extraction provider, persists validated results, and changes the record to `NEEDS_REVIEW`. A reviewer edits fields, comments, and approves or rejects. Each material action creates an append-only audit event.
+An upload request is synchronous only through validation, blob persistence, metadata persistence, and queue publication. The API returns `QUEUED`; it never waits for OCR. The worker changes the record to `PROCESSING`, invokes the configured extraction provider, normalizes the provider response through strict Pydantic models, runs deterministic financial and duplicate rules, calculates review priority, persists the findings, and changes the record to `NEEDS_REVIEW`. A reviewer edits fields, requests GL recommendations or an email draft, comments, and approves or rejects. Each material action creates an append-only audit event.
+
+Azure OpenAI is deliberately outside the ingestion worker. The deterministic GL baseline first narrows the candidate set to accounts that exist in the organization's chart. The model may only rerank those identifiers and must return a validated schema. Email drafts receive selected validation issues and a small allowlist of verified fields. Missing credentials or invalid model output fail explicitly or fall back to deterministic GL results; they never invent ledger accounts or silently alter extracted values.
 
 Synchronous work finishes before the HTTP response. Asynchronous work happens after that response and can retry independently. This separation lets more API containers serve users while worker containers scale according to queue depth.
 
@@ -33,9 +37,11 @@ Synchronous work finishes before the HTTP response. Asynchronous work happens af
 - Passwords use Argon2. The signed session is in an HttpOnly cookie, while mutating requests require a matching CSRF cookie/header token.
 - Actual file signatures are checked instead of trusting extensions or browser MIME types.
 - Queue jobs have unique idempotency keys and bounded attempts. Completed jobs are safe to redeliver.
+- Exact checksum and normalized vendor/invoice duplicate checks are organization-scoped and persist explainable match reasons.
+- Monetary rules use `Decimal`, configurable tolerances, and ISO 4217 currency validation rather than floating-point arithmetic.
 - Blob keys include organization and document UUIDs; file responses require authorization and disable shared caching.
 - Structured JSON logging excludes file contents, credentials, and tokens.
 - Health is liveness; readiness verifies the database connection.
 
-The next production stage will add Azure-managed identity, Key Vault, private networking, Azure Document Intelligence, Azure OpenAI, malware scanning, metrics/traces, and signed export workflows.
+Production hardening still requires managed identity/Key Vault, private networking, malware scanning, distributed telemetry, rate limiting, representative Azure quality evaluation, and Container Apps deployment manifests.
 

@@ -11,10 +11,12 @@ node_modules/
 .pnpm-store/
 frontend/dist/
 frontend/coverage/
+*.tsbuildinfo
 data/
 test_storage/
 *.db
 .idea/
 .vscode/
 .git-backups/
+evaluation/results/
 

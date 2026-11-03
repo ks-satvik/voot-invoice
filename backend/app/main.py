@@ -8,6 +8,7 @@ from sqlalchemy import select, text
 
 from app.api.auth import router as auth_router
 from app.api.documents import router as documents_router
+from app.api.operations import router as operations_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.security import hash_password
@@ -54,6 +55,7 @@ app.add_middleware(
 )
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(documents_router, prefix="/api/v1")
+app.include_router(operations_router, prefix="/api/v1")
 
 
 @app.middleware("http")
