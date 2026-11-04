@@ -1,4 +1,9 @@
 name: CI
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
   pull_request:
@@ -10,8 +15,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with: { python-version: "3.12" }
       - run: uv sync --project backend --frozen
-      - run: uv run --project backend ruff check backend worker tests
-      - run: uv run --project backend pytest
+      - run: uv run --project backend ruff check $(find backend/app backend/alembic worker tests -name '*.py' -type f)
+      - run: PYTHONPATH=backend uv run --project backend pytest -p no:cacheprovider
   frontend:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: frontend } }
@@ -22,6 +27,14 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: frontend/pnpm-lock.yaml }
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+  containers:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose build api worker frontend
 

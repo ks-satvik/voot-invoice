@@ -1,0 +1,57 @@
+name: Deploy Azure
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: azure-production
+  cancel-in-progress: false
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Apply the reviewed infrastructure and application deployment
+        required: true
+        default: false
+        type: boolean
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    environment: azure-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - run: az bicep build --file infrastructure/main.bicep
+      - run: >-
+          az deployment group what-if
+          --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}"
+          --template-file infrastructure/main.bicep
+          --parameters environmentName=prod
+          apiImage="${{ vars.API_IMAGE }}"
+          frontendImage="${{ vars.FRONTEND_IMAGE }}"
+          postgresAdminPassword="${{ secrets.POSTGRES_ADMIN_PASSWORD }}"
+          secretKey="${{ secrets.VOOT_SECRET_KEY }}"
+  deploy:
+    if: inputs.deploy
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: azure-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - run: >-
+          az deployment group create
+          --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}"
+          --template-file infrastructure/main.bicep
+          --parameters environmentName=prod
+          apiImage="${{ vars.API_IMAGE }}"
+          frontendImage="${{ vars.FRONTEND_IMAGE }}"
+          postgresAdminPassword="${{ secrets.POSTGRES_ADMIN_PASSWORD }}"
+          secretKey="${{ secrets.VOOT_SECRET_KEY }}"

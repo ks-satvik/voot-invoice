@@ -51,3 +51,24 @@ Implemented normalized Azure invoice/receipt extraction, confidence/evidence pro
 - Invitations and outbound email delivery are intentionally absent. Correction emails remain stored drafts.
 - Immutable extraction versions, malware scanning, distributed tracing, production Azure deployment resources, and live-provider benchmarks remain outstanding.
 
+## Security and reliability hardening
+
+Implemented revocable opaque database sessions, production cookie/configuration guards, constant-time CSRF comparison, endpoint abuse limits, transactional upload cleanup, safe download names and headers, optimistic document concurrency control, durable retry scheduling, queue visibility renewal, stale-worker recovery, structured/redacted request and job logs, Prometheus-format process metrics, and a new Alembic migration. Added Azure Bicep for Container Apps, PostgreSQL, Storage, Key Vault, managed identity, Log Analytics, Document Intelligence, and Azure OpenAI, plus manual OIDC deployment and hardened CI workflows.
+
+### Verification observed on 2026-11-03
+
+- Backend: 26 tests passed with 3 third-party deprecation warnings and no failures.
+- Ruff checks passed for changed backend, worker, migration, and test files.
+- Frontend: ESLint passed, 1 Vitest smoke test passed, and the TypeScript/Vite production build passed with 2,323 modules transformed. Vite reported a non-failing large-chunk warning.
+- Compose configuration validated. PostgreSQL, Azurite, API, worker, and frontend were running; API, PostgreSQL, and Azurite reported healthy.
+- Migration `e84a1f029b77` applied to PostgreSQL and reported as Alembic head.
+- Live `/ready` returned HTTP 200 and `/metrics` returned request counters and duration aggregates.
+- Azure CLI was unavailable locally, so Bicep syntax/build validation was not executed. No Azure resources were deployed.
+
+### Remaining security work
+
+- Add malware scanning/quarantine before files become reviewable.
+- Move production services to private networking and replace the Azure-services PostgreSQL firewall exception.
+- Enforce distributed rate limits at ingress and export metrics to a managed collector.
+- Add full browser-based critical-workflow coverage; current frontend automation is a component smoke test.
+

@@ -100,3 +100,5 @@ Generated reports are ignored by Git. Fixture scores only validate the evaluatio
 
 Engineering references: [system design](docs/SYSTEM_DESIGN.md), [database design](docs/DATABASE_DESIGN.md), [API flow](docs/API_FLOW.md), [architecture decisions](docs/ARCHITECTURE_DECISIONS.md), and [build log](docs/BUILD_LOG.md).
 
+Security and production references: [security and operations](docs/SECURITY.md) and [Azure infrastructure](infrastructure/README.md). Azure deployment is manual, runs an infrastructure `what-if` first, and never deploys from ordinary pushes.
+

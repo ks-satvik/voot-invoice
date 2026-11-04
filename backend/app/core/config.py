@@ -1,7 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import field_validator
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,14 +31,26 @@ class Settings(BaseSettings):
     validation_amount_tolerance: str = "0.01"
     validation_date_future_days: int = 30
     cookie_secure: bool = False
-    access_token_minutes: int = 480
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    session_minutes: int = 480
+    queue_visibility_seconds: int = 120
+    queue_max_backoff_seconds: int = 120
+    login_rate_limit_per_minute: int = 10
+    join_rate_limit_per_minute: int = 5
+    upload_rate_limit_per_minute: int = 30
     bootstrap_admin_email: str = "admin@voot.example"
     bootstrap_admin_password: str = "ChangeMe123!"
 
-    @field_validator("secret_key")
-    @classmethod
-    def production_secret_is_not_default(cls, value: str, info):
-        return value
+    @model_validator(mode="after")
+    def validate_production_security(self):
+        if self.app_env == "production":
+            if self.secret_key == "development-only-change-me" or len(self.secret_key) < 32:
+                raise ValueError("SECRET_KEY must be a non-default value of at least 32 characters")
+            if not self.cookie_secure:
+                raise ValueError("COOKIE_SECURE must be true in production")
+        if self.cookie_samesite == "none" and not self.cookie_secure:
+            raise ValueError("SameSite=None cookies require COOKIE_SECURE=true")
+        return self
 
 
 @lru_cache

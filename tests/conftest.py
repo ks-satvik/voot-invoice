@@ -7,6 +7,7 @@ os.environ["AZURE_STORAGE_CONNECTION_STRING"] = ""
 os.environ["SECRET_KEY"] = "test-secret-that-is-long-enough-for-tests"
 
 import pytest
+from app.core.rate_limit import reset_rate_limits
 from app.db.base import Base
 from app.db.session import engine
 from app.main import app
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture(autouse=True)
 def clean_database():
+    reset_rate_limits()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     yield

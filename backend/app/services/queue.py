@@ -12,6 +12,7 @@ class QueueMessage:
     id: str
     pop_receipt: str
     body: dict
+    delivery_count: int = 1
 
 
 class ProcessingQueue(ABC):
@@ -23,6 +24,12 @@ class ProcessingQueue(ABC):
 
     @abstractmethod
     def delete(self, message: QueueMessage) -> None: ...
+
+    @abstractmethod
+    def renew(self, message: QueueMessage, visibility_timeout: int) -> None: ...
+
+    @abstractmethod
+    def release(self, message: QueueMessage, delay_seconds: int) -> None: ...
 
 
 class AzureProcessingQueue(ProcessingQueue):
@@ -39,14 +46,38 @@ class AzureProcessingQueue(ProcessingQueue):
         self.client.send_message(json.dumps(body))
 
     def receive(self) -> QueueMessage | None:
-        messages = self.client.receive_messages(messages_per_page=1, visibility_timeout=60)
+        messages = self.client.receive_messages(
+            messages_per_page=1,
+            visibility_timeout=get_settings().queue_visibility_seconds,
+        )
         message = next(iter(messages), None)
         if not message:
             return None
-        return QueueMessage(message.id, message.pop_receipt, json.loads(message.content))
+        return QueueMessage(
+            message.id,
+            message.pop_receipt,
+            json.loads(message.content),
+            message.dequeue_count,
+        )
 
     def delete(self, message: QueueMessage) -> None:
         self.client.delete_message(message.id, message.pop_receipt)
+
+    def renew(self, message: QueueMessage, visibility_timeout: int) -> None:
+        result = self.client.update_message(
+            message.id,
+            message.pop_receipt,
+            visibility_timeout=visibility_timeout,
+        )
+        message.pop_receipt = result.pop_receipt
+
+    def release(self, message: QueueMessage, delay_seconds: int) -> None:
+        result = self.client.update_message(
+            message.id,
+            message.pop_receipt,
+            visibility_timeout=delay_seconds,
+        )
+        message.pop_receipt = result.pop_receipt
 
 
 class InMemoryQueue(ProcessingQueue):
@@ -62,6 +93,12 @@ class InMemoryQueue(ProcessingQueue):
     def delete(self, message: QueueMessage) -> None:
         if message in self.messages:
             self.messages.remove(message)
+
+    def renew(self, message: QueueMessage, visibility_timeout: int) -> None:
+        return None
+
+    def release(self, message: QueueMessage, delay_seconds: int) -> None:
+        message.delivery_count += 1
 
 
 _local_queue = InMemoryQueue()

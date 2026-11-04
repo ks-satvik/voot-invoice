@@ -1,9 +1,11 @@
 import csv
 import hashlib
 import io
+import re
 import uuid
 from datetime import UTC, date, datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -12,6 +14,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.dependencies import get_current_user, require_csrf
 from app.core.config import get_settings
+from app.core.rate_limit import upload_rate_limit
 from app.db.session import get_db
 from app.models import (
     AuditEvent,
@@ -50,6 +53,12 @@ from app.services.state_machine import transition
 from app.services.storage import get_storage
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+
+
+def safe_display_filename(value: str | None, extension: str) -> str:
+    basename = Path(value or f"document.{extension}").name
+    cleaned = re.sub(r"[\x00-\x1f\x7f\"\\]", "_", basename).strip(". ")
+    return (cleaned or f"document.{extension}")[:255]
 
 
 def serialize(document: Document) -> DocumentResponse:
@@ -123,7 +132,10 @@ def scoped_document(db: Session, document_id: uuid.UUID, user: User) -> Document
 
 
 @router.post(
-    "", response_model=list[DocumentResponse], status_code=201, dependencies=[Depends(require_csrf)]
+    "",
+    response_model=list[DocumentResponse],
+    status_code=201,
+    dependencies=[Depends(require_csrf), Depends(upload_rate_limit)],
 )
 def upload_documents(
     files: list[UploadFile] = File(...),
@@ -134,48 +146,58 @@ def upload_documents(
         raise HTTPException(400, "Upload between 1 and 20 files")
     settings, storage, queue = get_settings(), get_storage(), get_queue()
     created: list[Document] = []
-    for incoming in files:
-        data = incoming.file.read(settings.max_upload_bytes + 1)
-        if len(data) > settings.max_upload_bytes:
-            raise HTTPException(413, f"{incoming.filename} exceeds the upload limit")
-        try:
-            content_type, extension = detect_file_type(data)
-        except ValueError as exc:
-            raise HTTPException(415, str(exc)) from exc
-        doc_id = uuid.uuid4()
-        key = f"{user.organization_id}/{doc_id}/original.{extension}"
-        storage.save(key, data, content_type)
-        doc = Document(
-            id=doc_id,
-            organization_id=user.organization_id,
-            uploaded_by_id=user.id,
-            original_filename=Path(incoming.filename or "document").name,
-            content_type=content_type,
-            byte_size=len(data),
-            sha256=hashlib.sha256(data).hexdigest(),
-            storage_key=key,
-            status=DocumentStatus.QUEUED,
-        )
-        db.add(doc)
-        # Flush the parent row first because child rows use scalar FK values rather than ORM
-        # relationships; PostgreSQL correctly enforces ordering while SQLite tests may not.
-        db.flush()
-        job = ProcessingJob(
-            organization_id=user.organization_id,
-            document_id=doc_id,
-            idempotency_key=f"initial:{doc_id}",
-        )
-        db.add(job)
-        record_audit(
-            db,
-            organization_id=user.organization_id,
-            actor_user_id=user.id,
-            document_id=doc_id,
-            event_type="DOCUMENT_UPLOADED",
-            details={"filename": doc.original_filename},
-        )
-        created.append(doc)
-    db.commit()
+    saved_keys: list[str] = []
+    try:
+        for incoming in files:
+            data = incoming.file.read(settings.max_upload_bytes + 1)
+            if len(data) > settings.max_upload_bytes:
+                raise HTTPException(413, "A file exceeds the configured upload limit")
+            try:
+                content_type, extension = detect_file_type(data)
+            except ValueError as exc:
+                raise HTTPException(415, str(exc)) from exc
+            doc_id = uuid.uuid4()
+            key = f"{user.organization_id}/{doc_id}/original.{extension}"
+            storage.save(key, data, content_type)
+            saved_keys.append(key)
+            doc = Document(
+                id=doc_id,
+                organization_id=user.organization_id,
+                uploaded_by_id=user.id,
+                original_filename=safe_display_filename(incoming.filename, extension),
+                content_type=content_type,
+                byte_size=len(data),
+                sha256=hashlib.sha256(data).hexdigest(),
+                storage_key=key,
+                status=DocumentStatus.QUEUED,
+            )
+            db.add(doc)
+            db.flush()
+            db.add(
+                ProcessingJob(
+                    organization_id=user.organization_id,
+                    document_id=doc_id,
+                    idempotency_key=f"initial:{doc_id}",
+                )
+            )
+            record_audit(
+                db,
+                organization_id=user.organization_id,
+                actor_user_id=user.id,
+                document_id=doc_id,
+                event_type="DOCUMENT_UPLOADED",
+                details={"filename": doc.original_filename},
+            )
+            created.append(doc)
+        db.commit()
+    except Exception:
+        db.rollback()
+        for key in saved_keys:
+            try:
+                storage.delete(key)
+            except Exception:
+                pass
+        raise
     for doc in created:
         try:
             queue.enqueue(
@@ -550,8 +572,12 @@ def download_file(
         data,
         media_type=doc.content_type,
         headers={
-            "Content-Disposition": f'inline; filename="{doc.original_filename}"',
+            "Content-Disposition": (
+                f'inline; filename="document"; filename*=UTF-8\'\'{quote(doc.original_filename)}'
+            ),
             "Cache-Control": "private, no-store",
+            "Content-Security-Policy": "sandbox; default-src 'none'; img-src data: blob:",
+            "X-Content-Type-Options": "nosniff",
         },
     )
 

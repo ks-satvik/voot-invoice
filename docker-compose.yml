@@ -33,9 +33,6 @@ services:
       dockerfile: backend/Dockerfile
     env_file: .env
     ports: ["8000:8000"]
-    volumes:
-      - ./backend:/app/backend
-      - ./worker:/app/worker
     depends_on:
       postgres: { condition: service_healthy }
       azurite: { condition: service_healthy }
@@ -50,9 +47,6 @@ services:
       dockerfile: backend/Dockerfile
     command: ["python", "/app/worker/main.py"]
     env_file: .env
-    volumes:
-      - ./backend:/app/backend
-      - ./worker:/app/worker
     depends_on:
       api: { condition: service_healthy }
   frontend:
@@ -62,13 +56,9 @@ services:
     ports: ["5173:5173"]
     environment:
       VITE_API_PROXY_TARGET: http://api:8000
-    volumes:
-      - ./frontend:/app
-      - frontend_modules:/app/node_modules
     depends_on:
       api: { condition: service_healthy }
 volumes:
   postgres_data:
   azurite_data:
-  frontend_modules:
 

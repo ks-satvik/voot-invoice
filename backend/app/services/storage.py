@@ -13,6 +13,9 @@ class Storage(ABC):
     @abstractmethod
     def read(self, key: str) -> bytes: ...
 
+    @abstractmethod
+    def delete(self, key: str) -> None: ...
+
 
 class LocalStorage(Storage):
     def __init__(self, root: Path):
@@ -33,6 +36,9 @@ class LocalStorage(Storage):
     def read(self, key: str) -> bytes:
         return self._path(key).read_bytes()
 
+    def delete(self, key: str) -> None:
+        self._path(key).unlink(missing_ok=True)
+
 
 class AzureBlobStorage(Storage):
     def __init__(self, settings: Settings):
@@ -40,7 +46,7 @@ class AzureBlobStorage(Storage):
             settings.azure_storage_connection_string
         ).get_container_client(settings.blob_container)
         try:
-            self.container.create_container()
+            self.container.create_container(public_access=None)
         except ResourceExistsError:
             pass
 
@@ -51,6 +57,9 @@ class AzureBlobStorage(Storage):
 
     def read(self, key: str) -> bytes:
         return self.container.download_blob(key).readall()
+
+    def delete(self, key: str) -> None:
+        self.container.delete_blob(key, delete_snapshots="include")
 
 
 def get_storage() -> Storage:
