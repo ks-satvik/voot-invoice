@@ -35,6 +35,10 @@ jobs:
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
+
+      - name: Prepare CI environment
+        run: cp .env.example .env
+
       - run: docker compose config --quiet
       - run: docker compose build api worker frontend
 
